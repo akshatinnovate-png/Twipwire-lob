@@ -42,6 +42,7 @@ from tripwire import FEATURE_NAMES, FeatureExtractor, TripwireConfig, TripwireEn
 from tripwire.baselines import ks_crit, ks_stat  # noqa: E402
 from tripwire.lobster import load_lobster  # noqa: E402
 from tripwire.minidesk import DESKS, MiniDesks  # noqa: E402
+from tripwire.terminal import Candles, PaperAccount, TapeInfer  # noqa: E402
 from tripwire.pool import ridge_fit  # noqa: E402
 from tripwire.synthetic import CALM, CONCEPT, COUPLED, COVARIATE, SyntheticBook  # noqa: E402
 
@@ -119,6 +120,15 @@ class Session:
             self.beta_hist = np.ones(n)
             self.i = 0
             self.regime = "real (no injection)"
+            self.lob = None                            # real 10-level book + executions (terminal view)
+            bk = os.path.join(ROOT, "data", "cache", f"{self.source}.npz")
+            dk = os.path.join(ROOT, "data", "cache", f"{self.source}_desk.npz")
+            for f in (dk, bk):
+                if os.path.exists(f):
+                    zb = np.load(f)
+                    if len(zb["bid_p"]) == n:
+                        self.lob = {k: zb[k] for k in zb.files}
+                        break
         if self.source != "BTC":
             self.engine = TripwireEngine(self.cfg)
         self._reset_displays()
@@ -146,6 +156,7 @@ class Session:
         self.desk = MiniDesks(self.h)
         self.desk_base = {d: 0.0 for d in DESKS}
         self.desk_state = "TRUST"
+        self._setup_terminal()
 
     # ---------------------------------------------------------------- BTC (live)
     def _setup_btc(self):
@@ -174,7 +185,7 @@ class Session:
                 self.event("recording too short to finish the warm-up: keep the feed running (or record longer)")
         else:
             self.event("no BTC recording in data/btc/: warming up on the live feed (takes ~30 min)")
-        self.feed = BookFeed(hosts=FEED_HOSTS).start()
+        self.feed = BookFeed(hosts=FEED_HOSTS, trades=True).start()
         self.regime = "live BTC-USDT (no injection)"
 
     def _process_book(self, bp, bs, ap, as_, warm=False):
@@ -211,7 +222,11 @@ class Session:
                 self.mode = "live"
                 self.event(f"BTC feed is LIVE again ({feed.host})")
             b = feed.get()
-            return None if b is None else self._process_book(*b)
+            if b is None:
+                return None
+            book, _, trades = b
+            self.prints_now = [(float(px), float(q), -1 if sell else +1) for _, px, q, sell in trades]
+            return self._process_book(*book)
         if self.rec is not None and feed.status == "down":
             if self.mode != "replay":
                 self.mode = "replay"
@@ -273,6 +288,11 @@ class Session:
         if i >= h:
             x[15] = level - self.lv_hist[i - h]
         self.book = None
+        if self.lob is not None:
+            L = self.lob
+            self.book = (L["bid_p"][i], L["bid_s"][i], L["ask_p"][i], L["ask_s"][i])
+            if "msg_type" in L and L["msg_type"][i] == 4:       # a real execution on Nasdaq
+                self.prints_now = [(float(L["msg_price"][i]), float(L["msg_size"][i]), -int(L["msg_dir"][i]))]
         self.i += 1
         return x, level, self.spr[i], level
 
@@ -354,6 +374,7 @@ class Session:
                         self.dmg_tw += (y - yh_old) ** 2
                         self.dmg_b1 += (y - b1_old) ** 2
                         self.dmg_n += 1
+            self._terminal_step(level, bool(o[5]) or bool(o[6]))
             if live:
                 g = self.desk.step(level, spr, b1_now, bool(o[5]), bool(o[6]), y_m, f_m, live=True)
                 if g["state"] != self.desk_state:
@@ -398,6 +419,7 @@ class Session:
             "n_alarms_ks": self.ks_alarms,
             "dmg": None if self.shock_t is None else {"tw": round(self.dmg_tw, 1), "b1": round(self.dmg_b1, 1), "n": self.dmg_n},
             "desk": self._desk_frame(rows[-1][1]),
+            "term": self._term_frame(yhat=rows[-1][2], q=rows[-1][3], call=rows[-1][4], level=rows[-1][1]),
             "log": list(self.log)[-14:], "speed": self.speed, "paused": self.paused,
         }
         if self.book is not None:
@@ -412,6 +434,126 @@ class Session:
             ii = min(max(self.i - 1, 0), len(self.time) - 1)
             fr["clock"] = float(self.time[ii])
         return fr
+
+    # ------------------------------------------------------------------ trading terminal
+    INSTRUMENTS = {
+        "synthetic": dict(name="SYN-A", desc="synthetic stock (regime lab)", dec=2, unit="sh", lot=100, max_pos=2000, bucket=25),
+        "AAPL": dict(name="AAPL", desc="Apple · Nasdaq · 21 Jun 2012 replay", dec=2, unit="sh", lot=100, max_pos=2000, bucket=150),
+        "AMZN": dict(name="AMZN", desc="Amazon · Nasdaq · 21 Jun 2012 replay", dec=2, unit="sh", lot=100, max_pos=2000, bucket=100),
+        "MSFT": dict(name="MSFT", desc="Microsoft · Nasdaq · 21 Jun 2012 replay", dec=2, unit="sh", lot=100, max_pos=5000, bucket=250),
+        "BTC": dict(name="BTC-USDT", desc="Binance spot · live", dec=2, unit="BTC", lot=0.01, max_pos=0.5, bucket=12),
+    }
+
+    def _setup_terminal(self):
+        self.inst = dict(self.INSTRUMENTS.get(self.source, self.INSTRUMENTS["synthetic"]))
+        self.candles = Candles(self.inst["bucket"])
+        self.tape = deque(maxlen=80)
+        self.tape_inf = TapeInfer()
+        self.prints_now = []
+        self.acct = PaperAccount(self.inst["max_pos"], self.inst["lot"])
+        self.px_open = None
+        self.last_px = None
+
+    def _book_px(self):
+        """The visible book in exchange units (BTC sizes are stored x1000 for the features)."""
+        if self.book is None:
+            return None
+        bp, bs, ap, as_ = self.book
+        if self.source == "BTC":
+            bs, as_ = np.asarray(bs) / 1000.0, np.asarray(as_) / 1000.0
+        return np.asarray(bp, float), np.asarray(bs, float), np.asarray(ap, float), np.asarray(as_, float)
+
+    def _real_prints(self):
+        if self.source == "BTC":
+            return self.mode == "live" and bool(getattr(self.feed, "trades_ok", False))
+        if self.source in ("AAPL", "AMZN", "MSFT"):
+            return self.lob is not None and "msg_type" in self.lob
+        return False
+
+    def _clock_str(self):
+        if self.source in ("AAPL", "AMZN", "MSFT") and self.time is not None:
+            s = float(self.time[min(max(self.i - 1, 0), len(self.time) - 1)])
+            return f"{int(s // 3600):02d}:{int(s % 3600 // 60):02d}:{s % 60:06.3f}"
+        if self.source == "BTC":
+            return time.strftime("%H:%M:%S")
+        return f"ev {self.t:,}"
+
+    def _terminal_step(self, level, alarm):
+        book = self._book_px()
+        if book is not None:
+            bp, bs, ap, as_ = book
+            px = 0.5 * (bp[0] + ap[0])
+            if self._real_prints():
+                prints = self.prints_now
+            else:
+                prints = self.tape_inf.step(bp, bs, ap, as_)
+        else:
+            px, prints = level * 0.01, []
+        self.prints_now = []
+        clock = self._clock_str()
+        vol = 0.0
+        for p, q, sd in prints:
+            self.tape.appendleft([clock, round(p, self.inst["dec"]), round(q, 6), sd])
+            vol += q
+        self.acct.on_market(book, prints, clock)
+        if self.px_open is None:
+            self.px_open = px
+        self.last_px = px
+        self.candles.update(px, vol, 1 if alarm else 0)
+
+    def _term_frame(self, yhat, q, call, level):
+        dec = self.inst["dec"]
+        book = self._book_px()
+        ci = max(self.candles.n - 1, 0) // self.candles.bucket
+        for f in self.acct.fills:                     # tag fills with their candle for chart markers
+            if "ci" not in f:
+                f["ci"] = ci
+        px = self.last_px if self.last_px is not None else level * 0.01
+        term = {"inst": self.inst, "clock": self._clock_str(), "px": round(px, dec),
+                "chg": round(px - self.px_open, dec) if self.px_open else 0.0,
+                "chg_pct": round(100 * (px - self.px_open) / self.px_open, 3) if self.px_open else 0.0,
+                "candles": self.candles.payload(dec), "tape": list(self.tape)[:40],
+                "fc": {"yhat": round(yhat * 0.01, dec + 2), "q": round(q * 0.01, dec + 2), "call": call, "h": self.h},
+                "acct": self.acct.snapshot(px, dec, self.desk_state),
+                "inferred_tape": not self._real_prints(),
+                "replay_note": "after a CONCEPT FLIP on replayed data the labels change, not the prices shown" if self.source in ("AAPL", "AMZN", "MSFT") else ""}
+        if book is not None:
+            bp, bs, ap, as_ = book
+            term["bid"], term["ask"] = round(bp[0], dec), round(ap[0], dec)
+            term["spread"] = round(ap[0] - bp[0], dec + 2)
+            q2 = self.desk.quotes.get("S2")
+            if q2 is not None:
+                conv = lambda v: None if v is None else round(px + (v - level) * 0.01, dec)
+                term["desk_quotes"] = {"bid": conv(q2[0]), "ask": conv(q2[1])}
+        return term
+
+    def order(self, body):
+        with self.lock:
+            act = body.get("action")
+            book = self._book_px()
+            clock = self._clock_str()
+            if act == "order":
+                side = +1 if body.get("side") == "buy" else -1
+                kind = "limit" if body.get("kind") == "limit" else "market"
+                price = body.get("price")
+                price = float(price) if (kind == "limit" and price not in (None, "")) else None
+                if kind == "limit" and price is None:
+                    return {"ok": False, "msg": "REJECTED: limit order needs a price"}
+                r = self.acct.submit(side, float(body.get("qty", 0)), kind, price, book, self.desk_state, clock)
+                self.event(f"ORDER {'BUY' if side > 0 else 'SELL'} {float(body.get('qty', 0)):g} {self.inst['unit']} "
+                           f"{'@ ' + format(price, 'g') if price else 'MKT'} [guard {self.desk_state}]: {r['msg']}")
+                return r
+            if act == "cancel":
+                return self.acct.cancel(body.get("id"))
+            if act == "flatten":
+                r = self.acct.flatten(book, clock)
+                self.event(f"FLATTEN: {r['msg']}")
+                return r
+            if act == "risk":
+                self.acct.risk_on = bool(body.get("on", True))
+                self.event(f"TRIPWIRE risk limits on manual orders: {'ON' if self.acct.risk_on else 'OFF'}")
+                return {"ok": True, "msg": "risk limits " + ("on" if self.acct.risk_on else "off")}
+            return {"ok": False, "msg": "unknown action"}
 
     def _desk_frame(self, level):
         snap = self.desk.snapshot(level)
@@ -495,6 +637,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = self.path.split("?")[0]
+        if path in ("/terminal", "/terminal.html"):
+            return self._file(os.path.join(COCKPIT, "terminal.html"), "text/html; charset=utf-8")
         if path in ("/", "/index.html"):
             return self._file(os.path.join(COCKPIT, "index.html"), "text/html; charset=utf-8")
         if path == "/replays.json":
@@ -553,6 +697,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(400, json.dumps({"error": str(e)}))
         elif act == "reset":
             start_session(s.source)
+        elif act in ("order", "cancel", "flatten", "risk"):
+            return self._send(200, json.dumps(s.order(body)))
         return self._send(200, json.dumps({"ok": True}))
 
 

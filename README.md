@@ -28,6 +28,29 @@ We registered the test in advance ([`docs/PREREGISTRATION.md`](docs/PREREGISTRAT
 
 Tables: [`results/desk/desk_tables.md`](results/desk/desk_tables.md). The H2b miss, the exploratory findings and the caveats (the injected break is a severe stress test) are written up next to the hypotheses. Two more lines of evidence run outside this sandbox: historical crypto books with real volatility breaks (`scripts/crypto_benchmarks.py`), and a **live paper desk on BTC-USDT and ETH-USDT from 1 December**. The paper desk's track record around every scheduled FOMC / CPI / payrolls release is produced by `scripts/track_record.py`.
 
+### Trading terminal
+
+The app opens on a trading terminal (`/terminal` when you run `python scripts/cockpit.py`). It shows:
+* candlesticks with the model's forecast cone (ŷ ± 90 %) and TRIPWIRE alarm markers
+* a live 10-level depth ladder and a cumulative depth chart
+* time & sales
+* a paper order ticket (market or limit; buy with B, sell with S, flatten with F)
+* your position, P&L, working orders and fills
+* the three automated desks
+* the guard state in the header
+
+With **TRIPWIRE risk limits** on, the guard caps manual orders the way it caps the desk: half size in CAUTION, and half size plus half the position limit in DISTRUST.
+
+Where the prints come from on each instrument:
+
+| instrument | order book | time & sales |
+|---|---|---|
+| BTC-USDT | live Binance book | live Binance prints |
+| AAPL / AMZN / MSFT | the real Nasdaq book, replayed (2012 day) | real executions |
+| SYN-A (synthetic lab) | synthetic | prints inferred from book changes, labelled as such |
+
+Everything is paper: no order leaves the machine.
+
 ### Desktop app
 
 Download it from the repository's **Releases** page once a version tag such as `v1.0.0` has been pushed (Windows installer or portable `.exe`, macOS `.dmg`, Linux AppImage or `.deb`), or build it yourself (`desktop/README.md`). The Python engine is bundled, so nothing else needs to be installed. The app contains the live cockpit with the **DESK** window (trust light and live P&L of the neutral, always-on and guarded desks), plus menus to start the live paper desk, open its track record, download data and re-run every benchmark.

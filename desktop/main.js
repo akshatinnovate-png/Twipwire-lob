@@ -15,6 +15,7 @@ fs.mkdirSync(HOME, { recursive: true });
 
 let win = null;
 let cockpitUrl = null;
+let view = 'terminal';          // 'terminal' (trading view) or 'cockpit' (research view)
 let server = null;
 const jobs = new Map();   // name -> { proc, win, lines }
 
@@ -45,7 +46,7 @@ function startServer(source) {
     const m = buf.match(/TRIPWIRE_READY (http:\/\/[^\s]+)/);
     if (m && !cockpitUrl) {
       cockpitUrl = m[1];
-      if (win) win.loadURL(cockpitUrl + '#cockpit');
+      if (win) win.loadURL(cockpitUrl + (view === 'cockpit' ? '/#cockpit' : '/terminal'));
     }
     if (buf.length > 20000) buf = buf.slice(-5000);
   };
@@ -119,6 +120,10 @@ function buildMenu() {
   const src = (s, label) => ({ label, click: () => { if (cockpitUrl) control({ action: 'source', value: s }); else startServer(s); } });
   const template = [
     ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
+    { label: 'View', submenu: [
+      { label: 'Trading terminal', accelerator: 'CmdOrCtrl+T', click: () => { view = 'terminal'; if (cockpitUrl) win.loadURL(cockpitUrl + '/terminal'); } },
+      { label: 'Research cockpit', accelerator: 'CmdOrCtrl+K', click: () => { view = 'cockpit'; if (cockpitUrl) win.loadURL(cockpitUrl + '/#cockpit'); } },
+    ]},
     { label: 'Cockpit', submenu: [
       src('synthetic', 'Source: synthetic (shock lab)'),
       src('AAPL', 'Source: AAPL (real LOBSTER day)'),

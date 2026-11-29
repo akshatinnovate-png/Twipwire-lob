@@ -56,6 +56,7 @@ class BookFeed:
         self.trades = trades
         self._last_trade_id = None
         self._pending_trades = []
+        self.trades_ok = False
         self._thread = threading.Thread(target=self._run, daemon=True)
 
     def start(self):
@@ -99,7 +100,11 @@ class BookFeed:
             try:
                 book = parse_depth(self._fetch(host))
                 if self.trades:
-                    self._pending_trades += self._fetch_trades(host)
+                    try:                              # prints are optional: never let them take the book down
+                        self._pending_trades += self._fetch_trades(host)
+                        self.trades_ok = True
+                    except Exception:
+                        self.trades_ok = False
                 key = tuple(np.concatenate(book).round(8))
                 if key != self._last:
                     self._last = key

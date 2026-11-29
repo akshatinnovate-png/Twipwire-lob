@@ -1,0 +1,376 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TRIPWIRE Terminal</title>
+<style>
+:root{
+  --bg:#120e10; --panel:#1b1518; --panel2:#221a1e; --line:#352a2f; --text:#eee6e9; --muted:#9a8c92; --dim:#6d6166;
+  --pink:#f2879f; --up:#35b3a3; --down:#e5546b; --amber:#e7b13c; --upbg:rgba(53,179,163,.16); --downbg:rgba(229,84,107,.16);
+  --mono:ui-monospace,"JetBrains Mono",Menlo,Consolas,monospace; --sans:"Inter Tight",Inter,system-ui,-apple-system,"Segoe UI",Arial,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:var(--sans);font-size:13px}
+button,input,select{font:inherit;color:inherit}
+.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.up{color:var(--up)} .down{color:var(--down)} .muted{color:var(--muted)} .amber{color:var(--amber)}
+/* top bar */
+header{height:52px;display:flex;align-items:center;gap:18px;padding:0 14px;border-bottom:1px solid var(--line);background:#16110f;background:linear-gradient(#1a1417,#141012)}
+.logo{font-weight:800;letter-spacing:.5px;display:flex;align-items:center;gap:8px;white-space:nowrap}
+.logo i{display:inline-block;width:14px;height:14px;background:var(--pink);transform:rotate(45deg)}
+.tabs{display:flex;gap:4px}
+.tabs button{background:transparent;border:1px solid var(--line);padding:5px 10px;border-radius:3px;cursor:pointer;color:var(--muted);white-space:nowrap}
+.tabs button.on{background:var(--pink);border-color:var(--pink);color:#1a1013;font-weight:700}
+.quote{display:flex;align-items:baseline;gap:10px;white-space:nowrap}
+.quote .last{font-size:24px;font-weight:700}
+.kv{display:flex;flex-direction:column;line-height:1.15;white-space:nowrap;min-width:0}
+.kv b{overflow:hidden;text-overflow:ellipsis}
+.kv.fixed{flex:none}
+.ph{overflow:hidden}
+header>*{flex-shrink:0}header>.kv:not(.fixed){flex-shrink:1}
+@media (max-width:1600px){.kv.inst{display:none}}
+.kv span:first-child{font-size:10px;text-transform:uppercase;letter-spacing:.6px;color:var(--dim)}
+.pill{padding:5px 12px;border-radius:3px;font-weight:800;letter-spacing:.6px;white-space:nowrap}
+.pill.TRUST{background:var(--up);color:#06201c}.pill.CAUTION{background:var(--amber);color:#2a1d02}.pill.DISTRUST{background:var(--down);color:#2a050c;animation:pulse 1s infinite}.pill.RESTORE{background:var(--pink);color:#2a050c}
+@keyframes pulse{50%{filter:brightness(1.35)}}
+.spacer{flex:1}
+header a{color:var(--muted);text-decoration:none;border:1px solid var(--line);padding:5px 10px;border-radius:3px;white-space:nowrap}
+header a:hover{color:var(--text)}
+/* layout */
+main{display:grid;grid-template-columns:minmax(0,1fr) 300px 330px;grid-template-rows:minmax(0,1fr) 250px;gap:1px;background:var(--line);height:calc(100% - 52px - 34px)}
+.panel{background:var(--panel);display:flex;flex-direction:column;min-height:0;min-width:0}
+.ph{display:flex;align-items:center;gap:10px;padding:6px 10px;border-bottom:1px solid var(--line);font-size:11px;text-transform:uppercase;letter-spacing:.7px;color:var(--muted);white-space:nowrap}
+.ph b{color:var(--text);letter-spacing:.4px}
+.pb{flex:1;min-height:0;position:relative}
+canvas{display:block;width:100%;height:100%}
+#p-chart{grid-column:1;grid-row:1}
+#p-blot{grid-column:1;grid-row:2}
+#p-book{grid-column:2;grid-row:1/3}
+#p-ticket{grid-column:3;grid-row:1;overflow:auto}
+#p-tape{grid-column:3;grid-row:2}
+/* ladder */
+.ladder{font-family:var(--mono);font-size:12px;overflow:hidden;flex:1;display:flex;flex-direction:column}
+.lrow{display:grid;grid-template-columns:46px 1fr 74px 1fr;align-items:center;height:20px;position:relative;cursor:pointer;padding:0 6px}
+.lrow:hover{background:#2a2126}
+.lrow .bar{position:absolute;top:2px;bottom:2px;opacity:.9}
+.lrow.ask .bar{right:6px;background:var(--downbg)} .lrow.bid .bar{left:6px;background:var(--upbg)}
+.lrow .px{text-align:center;z-index:1} .lrow.ask .px{color:var(--down)} .lrow.bid .px{color:var(--up)}
+.lrow .sz{z-index:1} .lrow.ask .sz{text-align:right;grid-column:4} .lrow.bid .sz{grid-column:2}
+.lrow .tag{z-index:1;font-size:10px;color:#1a1013;background:var(--pink);border-radius:2px;padding:0 3px;justify-self:start}
+.lrow .tag.desk{background:#8f7fd8}
+.spreadrow{height:26px;display:flex;justify-content:center;align-items:center;gap:10px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);background:var(--panel2);font-family:var(--mono)}
+#c-depth{height:120px;flex:none;border-top:1px solid var(--line)}
+/* ticket */
+.ticket{padding:10px;display:flex;flex-direction:column;gap:8px}
+.seg2{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+.seg2 button{padding:7px;border:1px solid var(--line);background:var(--panel2);cursor:pointer;border-radius:3px;font-weight:700}
+.seg2 button.buy.on{background:var(--up);border-color:var(--up);color:#06201c}
+.seg2 button.sell.on{background:var(--down);border-color:var(--down);color:#2a050c}
+.seg2 button.k.on{background:#3a2f34;border-color:#5a4950}
+.field{display:grid;grid-template-columns:70px 1fr;align-items:center;gap:6px}
+.field label{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.5px}
+.field input{background:#0f0b0d;border:1px solid var(--line);border-radius:3px;padding:6px 8px;font-family:var(--mono);width:100%}
+.field input:disabled{opacity:.4}
+.presets{display:flex;gap:4px}.presets button{flex:1;background:var(--panel2);border:1px solid var(--line);border-radius:3px;padding:3px;cursor:pointer;font-size:11px}
+#submit{padding:10px;border:none;border-radius:3px;font-weight:800;letter-spacing:.5px;cursor:pointer;font-size:14px}
+#submit.buy{background:var(--up);color:#06201c}#submit.sell{background:var(--down);color:#2a050c}
+.row2{display:flex;gap:4px}.row2 button{flex:1;padding:6px;background:var(--panel2);border:1px solid var(--line);border-radius:3px;cursor:pointer}
+.msg{min-height:18px;font-size:12px;font-family:var(--mono)}
+.chk{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--muted)}
+.box{border:1px solid var(--line);border-radius:3px;padding:8px;background:var(--panel2);display:flex;flex-direction:column;gap:6px}
+.box h4{margin:0;font-size:11px;text-transform:uppercase;letter-spacing:.7px;color:var(--muted);font-weight:600}
+.meter{height:8px;background:#0f0b0d;border-radius:2px;overflow:hidden;position:relative}
+.meter i{position:absolute;left:0;top:0;bottom:0;background:var(--up)}
+.meter.r i{background:var(--pink)}
+.mline{display:grid;grid-template-columns:86px 1fr 46px;gap:6px;align-items:center;font-size:11px}
+.sig{display:flex;align-items:center;gap:10px}
+.sig .arrow{font-size:28px;line-height:1;width:30px;text-align:center}
+/* tape / blotter */
+.tbl{width:100%;border-collapse:collapse;font-family:var(--mono);font-size:12px}
+.tbl th{position:sticky;top:0;background:var(--panel);color:var(--dim);font-weight:500;text-align:right;padding:3px 8px;font-size:10px;text-transform:uppercase;letter-spacing:.5px}
+.tbl td{text-align:right;padding:2px 8px;white-space:nowrap}
+.tbl th:first-child,.tbl td:first-child{text-align:left}
+.scroll{overflow:auto;flex:1;min-height:0}
+.btabs{display:flex;gap:2px}
+.btabs button{background:transparent;border:none;color:var(--muted);padding:2px 8px;cursor:pointer;text-transform:uppercase;letter-spacing:.6px;font-size:11px}
+.btabs button.on{color:var(--text);border-bottom:2px solid var(--pink)}
+.x{cursor:pointer;color:var(--down)}
+/* footer */
+footer{height:34px;display:flex;align-items:center;gap:8px;padding:0 12px;border-top:1px solid var(--line);background:#16110f;font-size:12px;overflow:hidden}
+footer button{background:var(--panel2);border:1px solid var(--line);border-radius:3px;padding:4px 9px;cursor:pointer;white-space:nowrap}
+footer button.danger{border-color:#6b2a37}
+footer .log{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--muted);font-family:var(--mono)}
+.note{font-size:11px;color:var(--dim)}
+.flash{animation:fl .8s}@keyframes fl{0%{background:#4a2730}100%{background:transparent}}
+@media (max-width:1100px){
+  main{grid-template-columns:1fr;grid-template-rows:420px 300px 520px auto 260px;height:auto}
+  #p-chart,#p-blot,#p-book,#p-ticket,#p-tape{grid-column:1;grid-row:auto}
+  header{overflow-x:auto;flex-wrap:nowrap} html,body{height:auto;overflow-x:hidden} footer{overflow-x:auto} .ph{flex-wrap:wrap;white-space:normal}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo"><i></i>TRIPWIRE<span class="muted" style="font-weight:500">terminal</span></div>
+  <div class="tabs" id="tabs"></div>
+  <div class="quote"><span class="last num" id="last">–</span><span class="num" id="chg">–</span></div>
+  <div class="kv fixed"><span>bid</span><b class="num up" id="hbid">–</b></div>
+  <div class="kv fixed"><span>ask</span><b class="num down" id="hask">–</b></div>
+  <div class="kv fixed"><span>spread</span><b class="num" id="hspr">–</b></div>
+  <div class="kv inst" style="flex:0 1 300px"><span>instrument</span><b id="hdesc">–</b></div>
+  <div class="spacer"></div>
+  <div class="kv" style="text-align:right;flex:0 1 240px"><span>model trust</span><b id="hguard-r" class="muted" style="font-weight:500">–</b></div>
+  <div class="pill TRUST" id="hguard">TRUST</div>
+  <div class="kv fixed"><span id="hphase">engine</span><b class="num" id="hclock">–</b></div>
+  <a href="/#cockpit" title="research cockpit">Cockpit ↗</a>
+</header>
+<main>
+  <section class="panel" id="p-chart">
+    <div class="ph"><b id="ch-title">price</b><span id="ch-sub"></span><span class="spacer"></span>
+      <span><span class="up">■</span> up <span class="down">■</span> down · <span style="color:var(--pink)">◆</span> forecast ± 90 % · <span style="color:var(--amber)">▼</span> TRIPWIRE alarm · <span style="color:#fff">▲▼</span> your fills</span></div>
+    <div class="pb"><canvas id="c-chart"></canvas></div>
+  </section>
+  <section class="panel" id="p-blot">
+    <div class="ph"><div class="btabs" id="btabs">
+      <button data-t="pos" class="on">Position</button><button data-t="ord">Working orders</button><button data-t="fil">Fills</button><button data-t="desk">Desks</button><button data-t="log">Log</button>
+    </div><span class="spacer"></span><span id="blot-sum" class="num"></span></div>
+    <div class="scroll" id="blot"></div>
+  </section>
+  <section class="panel" id="p-book">
+    <div class="ph"><b>order book</b><span id="bk-sub">10 levels</span><span class="spacer"></span><span class="note">click = limit</span></div>
+    <div class="ladder" id="ladder"></div>
+    <canvas id="c-depth"></canvas>
+  </section>
+  <section class="panel" id="p-ticket">
+    <div class="ph"><b>order ticket</b><span>paper</span><span class="spacer"></span><span class="note">keys B · S · F</span></div>
+    <div class="ticket">
+      <div class="seg2"><button class="buy on" id="t-buy">BUY</button><button class="sell" id="t-sell">SELL</button></div>
+      <div class="seg2"><button class="k on" id="t-mkt">Market</button><button class="k" id="t-lmt">Limit</button></div>
+      <div class="field"><label>Quantity</label><input id="t-qty" class="num" value="100"></div>
+      <div class="presets" id="presets"></div>
+      <div class="field"><label>Limit px</label><input id="t-px" class="num" disabled placeholder="market"></div>
+      <button id="submit" class="buy">BUY MARKET</button>
+      <div class="row2"><button id="t-cancel">Cancel all</button><button id="t-flat">Flatten</button></div>
+      <label class="chk"><input type="checkbox" id="t-risk" checked> TRIPWIRE risk limits on my orders</label>
+      <div class="note" id="t-caps"></div>
+      <div class="msg" id="t-msg"></div>
+      <div class="box">
+        <h4>Model signal · next <span id="sg-h">h</span> events</h4>
+        <div class="sig"><div class="arrow" id="sg-arrow">·</div>
+          <div><div class="num" style="font-size:16px" id="sg-val">–</div><div class="muted" id="sg-call">–</div></div></div>
+      </div>
+      <div class="box">
+        <h4>TRIPWIRE monitors · evidence vs alarm threshold</h4>
+        <div class="mline"><span>F · book shape</span><div class="meter"><i id="m-f"></i></div><span class="num" id="m-fv">–</span></div>
+        <div class="mline"><span>R · model errors</span><div class="meter r"><i id="m-r"></i></div><span class="num" id="m-rv">–</span></div>
+        <div class="note" id="m-note">An alarm fires at 100 %. F only widens and shrinks quotes; R switches the model off.</div>
+      </div>
+    </div>
+  </section>
+  <section class="panel" id="p-tape">
+    <div class="ph"><b>time &amp; sales</b><span id="tp-sub"></span></div>
+    <div class="scroll"><table class="tbl"><thead><tr><th>time</th><th>price</th><th>size</th></tr></thead><tbody id="tape"></tbody></table></div>
+  </section>
+</main>
+<footer>
+  <span class="muted">scenario</span>
+  <button class="danger" onclick="shock('concept')" title="key 1">⚡ Concept flip</button>
+  <button class="danger" onclick="shock('covariate')" title="key 2">Covariate shock</button>
+  <button class="danger" onclick="shock('coupled')" title="key 3">Liquidity sweep</button>
+  <button onclick="shock('calm')" title="key 0">Calm</button>
+  <button onclick="post({action:'pause'})" title="space">⏯</button>
+  <span class="muted">speed</span><input type="range" id="speed" min="50" max="4000" step="50" value="400" style="width:110px">
+  <div class="log" id="flog"></div>
+</footer>
+<script>
+const $ = id => document.getElementById(id);
+const C = {up:'#35b3a3', down:'#e5546b', pink:'#f2879f', amber:'#e7b13c', grid:'#2a2125', text:'#eee6e9', muted:'#9a8c92', dim:'#6d6166', desk:'#8f7fd8'};
+let fr = null, side = +1, kind = 'market', btab = 'pos', SOURCES = ['synthetic'], lastPx = null, userPx = false;
+
+function post(body){ return fetch('/control',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).then(r=>r.json()).catch(()=>({ok:false,msg:'engine offline'})); }
+function shock(k){ post({action:'shock',kind:k}); }
+const fmt = (v, d) => v==null || !isFinite(v) ? '–' : Number(v).toLocaleString(undefined,{minimumFractionDigits:d,maximumFractionDigits:d});
+const fq = v => { if (v==null) return '–'; const a=Math.abs(v); return a>=1000? Math.round(v).toLocaleString() : a>=1 ? (+v.toFixed(2)).toLocaleString() : (+v.toFixed(4)).toString(); };
+
+// ---------------------------------------------------------------- canvas helper
+function cv(c){ const d=window.devicePixelRatio||1, w=c.clientWidth, h=c.clientHeight; if(c.width!==Math.round(w*d)||c.height!==Math.round(h*d)){c.width=Math.round(w*d);c.height=Math.round(h*d);} const g=c.getContext('2d'); g.setTransform(d,0,0,d,0,0); g.clearRect(0,0,w,h); return [g,w,h]; }
+
+// ---------------------------------------------------------------- chart
+function drawChart(){
+  const T = fr.term, K = T.candles, dec = T.inst.dec;
+  const [g,w,h] = cv($('c-chart'));
+  if (!K.length) return;
+  const axisW = 70, fcW = 70, volH = 0.18*h, top = 10, bot = h - 20;
+  const plotW = w - axisW - fcW, priceBot = bot - volH - 8;
+  const n = Math.min(K.length, Math.max(20, Math.floor(plotW/7)));
+  const ks = K.slice(-n), cw = plotW / n;
+  const fc = T.fc, last = ks[ks.length-1][4];
+  let lo = Math.min(...ks.map(k=>k[3])), hi = Math.max(...ks.map(k=>k[2]));
+  const cone = [last + fc.yhat - fc.q, last + fc.yhat + fc.q];
+  lo = Math.min(lo, cone[0]); hi = Math.max(hi, cone[1]);
+  const acct = T.acct; if (acct.pos && acct.avg) { lo=Math.min(lo, acct.avg); hi=Math.max(hi, acct.avg); }
+  const pad = (hi-lo)*0.06 || 0.01; lo -= pad; hi += pad;
+  const sy = v => top + (hi - v) / (hi - lo) * (priceBot - top);
+  // grid + axis
+  g.font = '11px ui-monospace,Menlo,Consolas,monospace'; g.textBaseline='middle';
+  for (let i=0;i<=5;i++){ const v = lo + (hi-lo)*i/5, y = sy(v); g.strokeStyle=C.grid; g.beginPath(); g.moveTo(0,y); g.lineTo(plotW+fcW,y); g.stroke(); g.fillStyle=C.dim; g.fillText(v.toFixed(dec), plotW+fcW+6, y); }
+  const vmax = Math.max(...ks.map(k=>k[5]), 1e-9);
+  ks.forEach((k,i) => {
+    const x = i*cw + cw/2, upc = k[4] >= k[1], col = upc ? C.up : C.down;
+    g.strokeStyle = col; g.beginPath(); g.moveTo(x, sy(k[2])); g.lineTo(x, sy(k[3])); g.stroke();
+    const y1 = sy(Math.max(k[1],k[4])), y2 = sy(Math.min(k[1],k[4]));
+    g.fillStyle = col; g.fillRect(x - Math.max(1, cw*0.35), y1, Math.max(2, cw*0.7), Math.max(1, y2-y1));
+    const vh = k[5]/vmax*volH; g.globalAlpha=.35; g.fillRect(x - Math.max(1,cw*0.35), bot - vh, Math.max(2,cw*0.7), vh); g.globalAlpha=1;
+    if (k[6]) { g.fillStyle = C.amber; g.beginPath(); g.moveTo(x, top+9); g.lineTo(x-5, top); g.lineTo(x+5, top); g.fill();
+      g.strokeStyle='rgba(231,177,60,.25)'; g.setLineDash([3,3]); g.beginPath(); g.moveTo(x, top+10); g.lineTo(x, bot); g.stroke(); g.setLineDash([]); }
+  });
+  // my fills
+  const i0 = ks[0][0];
+  (acct.fills||[]).forEach(f => { if (f.ci==null || f.ci < i0) return; const x = (f.ci - i0)*cw + cw/2, y = sy(f.px);
+    g.fillStyle = '#fff'; g.beginPath(); if (f.side>0){ g.moveTo(x,y+2); g.lineTo(x-5,y+10); g.lineTo(x+5,y+10);} else { g.moveTo(x,y-2); g.lineTo(x-5,y-10); g.lineTo(x+5,y-10);} g.fill(); });
+  // avg price + working orders
+  const hline = (v, col, txt) => { const y=sy(v); g.strokeStyle=col; g.setLineDash([6,4]); g.beginPath(); g.moveTo(0,y); g.lineTo(plotW+fcW,y); g.stroke(); g.setLineDash([]);
+    g.fillStyle=col; g.fillRect(plotW+fcW, y-8, axisW, 16); g.fillStyle='#120e10'; g.fillText(txt, plotW+fcW+4, y); };
+  if (acct.pos && acct.avg) hline(acct.avg, '#ffffff', 'avg ' + acct.avg.toFixed(dec));
+  (acct.orders||[]).forEach(o => hline(o.px, o.side>0?C.up:C.down, (o.side>0?'B ':'S ') + o.px.toFixed(dec)));
+  // last price tag
+  { const y=sy(last); g.fillStyle = ks[ks.length-1][4]>=ks[ks.length-1][1]?C.up:C.down; g.fillRect(plotW+fcW, y-9, axisW, 18); g.fillStyle='#120e10'; g.fillText(last.toFixed(dec), plotW+fcW+4, y); }
+  // forecast cone
+  const x0 = plotW, x1 = plotW + fcW - 8;
+  g.fillStyle = 'rgba(242,135,159,.18)'; g.beginPath(); g.moveTo(x0, sy(last)); g.lineTo(x1, sy(cone[1])); g.lineTo(x1, sy(cone[0])); g.closePath(); g.fill();
+  g.strokeStyle = C.pink; g.lineWidth = 2; g.beginPath(); g.moveTo(x0, sy(last)); g.lineTo(x1, sy(last+fc.yhat)); g.stroke(); g.lineWidth=1;
+  g.fillStyle = C.pink; g.beginPath(); g.arc(x1, sy(last+fc.yhat), 3.5, 0, 7); g.fill();
+  g.strokeStyle=C.grid; g.beginPath(); g.moveTo(x0+.5, top); g.lineTo(x0+.5, bot); g.stroke();
+  g.fillStyle = C.dim; g.fillText(`+${fc.h} ev`, x0+6, bot+10);
+  g.fillText(`${T.inst.bucket} events / candle`, 4, bot+10);
+}
+
+// ---------------------------------------------------------------- order book
+function drawBook(){
+  const T = fr.term, b = fr.book, dec = T.inst.dec, L = $('ladder');
+  if (!b){ L.innerHTML = '<div class="note" style="padding:14px">No order book on this source yet. For the real stock days use the app menu Data ▸ Download LOBSTER samples, then Build real-data caches.</div>'; return; }
+  const scale = fr.source==='BTC' ? 1/1000 : 1;
+  const bp=b.bid_p, ap=b.ask_p, bs=b.bid_s.map(v=>v*scale), as=b.ask_s.map(v=>v*scale);
+  const mx = Math.max(...bs, ...as, 1e-9);
+  const mine = {}; (T.acct.orders||[]).forEach(o => { const k=o.px.toFixed(dec); mine[k]=(mine[k]||0)+o.left; });
+  const dq = T.desk_quotes || {};
+  const row = (p, s, cls) => { const k = p.toFixed(dec), tags = (mine[k]?`<span class="tag">YOU ${fq(mine[k])}</span>`:'') + ((cls==='bid'&&dq.bid!=null&&Math.abs(dq.bid-p)<1e-9)||(cls==='ask'&&dq.ask!=null&&Math.abs(dq.ask-p)<1e-9)?'<span class="tag desk">S2</span>':'');
+    return `<div class="lrow ${cls}" data-p="${p}" data-s="${cls}"><span>${tags}</span>${cls==='bid'?`<span class="sz">${fq(s)}</span>`:''}<span class="px">${p.toFixed(dec)}</span>${cls==='ask'?`<span class="sz">${fq(s)}</span>`:''}<i class="bar" style="width:${(s/mx*45).toFixed(1)}%"></i></div>`; };
+  let h = '';
+  for (let i=ap.length-1;i>=0;i--) h += row(ap[i], as[i], 'ask');
+  h += `<div class="spreadrow"><span class="muted">spread</span><b>${(ap[0]-bp[0]).toFixed(dec)}</b><span class="muted">mid</span><b>${((ap[0]+bp[0])/2).toFixed(dec+1)}</b></div>`;
+  for (let i=0;i<bp.length;i++) h += row(bp[i], bs[i], 'bid');
+  L.innerHTML = h;
+  // depth chart
+  const [g,w,hh] = cv($('c-depth'));
+  const cb=[], ca=[]; let s=0; bp.forEach((p,i)=>{ s+=bs[i]; cb.push([p,s]); }); s=0; ap.forEach((p,i)=>{ s+=as[i]; ca.push([p,s]); });
+  const lo=bp[bp.length-1], hi=ap[ap.length-1], m=Math.max(cb[cb.length-1][1], ca[ca.length-1][1]);
+  const sx=p=>(p-lo)/(hi-lo||1)*(w-8)+4, sy=v=>hh-6-(v/m)*(hh-18);
+  const area=(pts,col,fill)=>{ g.beginPath(); g.moveTo(sx(pts[0][0]), hh-6); pts.forEach(([p,v])=>g.lineTo(sx(p),sy(v))); g.lineTo(sx(pts[pts.length-1][0]),hh-6); g.closePath(); g.fillStyle=fill; g.fill(); g.strokeStyle=col; g.beginPath(); pts.forEach(([p,v],i)=>i?g.lineTo(sx(p),sy(v)):g.moveTo(sx(p),sy(v))); g.stroke(); };
+  area(cb.slice(), C.up, 'rgba(53,179,163,.2)'); area(ca, C.down, 'rgba(229,84,107,.2)');
+  g.fillStyle=C.dim; g.font='10px ui-monospace,monospace'; g.fillText('cumulative depth', 6, 12);
+}
+$('ladder').addEventListener('mousedown', e => { const r = e.target.closest('.lrow'); if (!r) return;
+  setSide(r.dataset.s === 'bid' ? +1 : -1); setKind('limit'); $('t-px').value = (+r.dataset.p).toFixed(fr.term.inst.dec); userPx = true; });
+
+// ---------------------------------------------------------------- tape, blotter, header, panels
+function drawTape(){
+  const T=fr.term, dec=T.inst.dec;
+  $('tp-sub').textContent = T.inferred_tape ? 'inferred from book changes' : (fr.source==='BTC' ? 'Binance prints' : 'Nasdaq executions');
+  $('tape').innerHTML = T.tape.map(r => `<tr class="${r[3]>0?'up':'down'}"><td class="muted">${r[0]}</td><td>${r[1].toFixed(dec)}</td><td>${fq(r[2])}</td></tr>`).join('');
+}
+function drawBlotter(){
+  const T=fr.term, a=T.acct, dec=T.inst.dec, u=T.inst.unit, el=$('blot');
+  const pnlc = v => v>0?'up':v<0?'down':'';
+  $('blot-sum').innerHTML = `P&amp;L <b class="${pnlc(a.total)}">${fmt(a.total,2)}</b> · pos <b>${fq(a.pos)}</b> ${u}`;
+  if (btab==='pos'){
+    el.innerHTML = `<table class="tbl"><thead><tr><th>instrument</th><th>position</th><th>avg price</th><th>mark</th><th>unrealised</th><th>realised</th><th>total</th><th>limits (guard ${fr.desk?fr.desk.state:'–'})</th></tr></thead><tbody>
+      <tr><td>${T.inst.name}</td><td>${fq(a.pos)} ${u}</td><td>${a.pos?a.avg.toFixed(dec+2):'–'}</td><td>${T.px.toFixed(dec)}</td><td class="${pnlc(a.upnl)}">${fmt(a.upnl,2)}</td><td class="${pnlc(a.rpnl)}">${fmt(a.rpnl,2)}</td><td class="${pnlc(a.total)}"><b>${fmt(a.total,2)}</b></td><td>order ≤ ${fq(a.size_cap)} · position ≤ ${fq(a.pos_cap)}${a.risk_on?'':' (guard limits OFF)'}</td></tr></tbody></table>
+      <div class="note" style="padding:8px 10px">Paper account. Market orders walk the visible book; limit orders rest and fill when the market trades through them. Nothing is sent to any exchange.${T.replay_note? ' Note: '+T.replay_note+'.':''}</div>`;
+  } else if (btab==='ord'){
+    el.innerHTML = a.orders.length ? `<table class="tbl"><thead><tr><th>#</th><th>time</th><th>side</th><th>qty left</th><th>limit</th><th></th></tr></thead><tbody>${a.orders.map(o=>`<tr><td>${o.id}</td><td>${o.t}</td><td class="${o.side>0?'up':'down'}">${o.side>0?'BUY':'SELL'}</td><td>${fq(o.left)}</td><td>${o.px.toFixed(dec)}</td><td><span class="x" data-id="${o.id}">cancel ✕</span></td></tr>`).join('')}</tbody></table>` : '<div class="note" style="padding:10px">No working orders.</div>';
+  } else if (btab==='fil'){
+    el.innerHTML = a.fills.length ? `<table class="tbl"><thead><tr><th>time</th><th>side</th><th>qty</th><th>price</th><th>liquidity</th><th>order</th></tr></thead><tbody>${a.fills.map(f=>`<tr><td>${f.t}</td><td class="${f.side>0?'up':'down'}">${f.side>0?'BUY':'SELL'}</td><td>${fq(f.qty)}</td><td>${f.px.toFixed(dec)}</td><td>${f.liq}</td><td>${f.id||'flatten'}</td></tr>`).join('')}</tbody></table>` : '<div class="note" style="padding:10px">No fills yet. Try B (buy) or S (sell).</div>';
+  } else if (btab==='desk'){
+    const d=fr.desk; if (!d){ el.innerHTML=''; return; }
+    const nm={S0:'S0 neutral (no model)',S1:'S1 always trusts the model',S2:'S2 guarded by TRIPWIRE'};
+    el.innerHTML = `<table class="tbl"><thead><tr><th>automated desk</th><th>P&amp;L</th><th>since last shock</th><th>inventory</th><th>fills</th><th>toxic loss</th></tr></thead><tbody>${Object.entries(d.desks).map(([k,v])=>`<tr><td>${nm[k]}</td><td class="${pnlc(v.pnl)}">${fmt(v.pnl,0)}</td><td class="${pnlc(v.since_shock)}">${fr.dmg?fmt(v.since_shock,0):'–'}</td><td>${v.inv}</td><td>${v.fills.toLocaleString()}</td><td>${fmt(v.toxic,0)}</td></tr>`).join('')}</tbody></table><div class="note" style="padding:8px 10px">Three market-making desks quote the same frozen model on this stream (ticks × lots, touch fills). S2's live quotes are tagged on the ladder.</div>`;
+  } else {
+    el.innerHTML = `<div style="padding:6px 10px;font-family:var(--mono);font-size:12px;line-height:1.5">${fr.log.slice().reverse().map(e=>`<div class="${/MONITOR R|-> DISTRUST|REJECTED/.test(e.msg)?'down':/MONITOR F|CAUTION/.test(e.msg)?'amber':/ORDER|FLATTEN/.test(e.msg)?'up':'muted'}">[${e.wall}] ${e.msg}</div>`).join('')}</div>`;
+  }
+}
+$('blot').addEventListener('click', e => { const x=e.target.closest('.x'); if (x) post({action:'cancel', id:+x.dataset.id}).then(r=>msg(r)); });
+$('btabs').addEventListener('click', e => { const b=e.target.closest('button'); if(!b) return; btab=b.dataset.t; document.querySelectorAll('#btabs button').forEach(x=>x.classList.toggle('on',x===b)); if(fr) drawBlotter(); });
+
+function drawHeader(){
+  const T=fr.term, dec=T.inst.dec, d=fr.desk;
+  $('last').textContent = T.px.toFixed(dec);
+  if (lastPx!=null && T.px!==lastPx) $('last').className = 'last num ' + (T.px>lastPx?'up':'down'); lastPx=T.px;
+  $('chg').innerHTML = `<span class="${T.chg>=0?'up':'down'}">${T.chg>=0?'+':''}${T.chg.toFixed(dec)} (${T.chg_pct>=0?'+':''}${T.chg_pct.toFixed(2)} %)</span>`;
+  $('hbid').textContent = T.bid!=null?T.bid.toFixed(dec):'–'; $('hask').textContent = T.ask!=null?T.ask.toFixed(dec):'–';
+  $('hspr').textContent = T.spread!=null?T.spread.toFixed(dec):'–';
+  $('hdesc').textContent = T.inst.name + ' · ' + T.inst.desc;
+  $('hclock').textContent = T.clock; $('hphase').textContent = fr.phase==='live' ? 'engine live' : fr.phase;
+  if (d){ $('hguard').className='pill '+d.state; $('hguard').textContent=d.state; $('hguard-r').textContent = d.state==='TRUST' ? `model weight ${d.trust.toFixed(2)}` : d.reason; $('hguard-r').title=d.reason; }
+  $('ch-title').textContent = T.inst.name; $('ch-sub').textContent = fr.regime ? '· ' + fr.regime : '';
+  const lf = fr.log[fr.log.length-1]; $('flog').textContent = lf ? `[${lf.wall}] ${lf.msg}` : '';
+}
+function drawSignals(){
+  const T=fr.term, f=T.fc, dec=T.inst.dec, p=fr.pts[fr.pts.length-1];
+  $('sg-h').textContent = f.h;
+  const dir = f.call>0?'up':f.call<0?'down':'';
+  $('sg-arrow').textContent = f.yhat>0?'▲':f.yhat<0?'▼':'·'; $('sg-arrow').className='arrow '+(f.yhat>0?'up':f.yhat<0?'down':'muted');
+  $('sg-val').textContent = `${f.yhat>=0?'+':''}${f.yhat.toFixed(dec+2)} ± ${f.q.toFixed(dec+2)}`;
+  const st = fr.desk?fr.desk.state:'TRUST';
+  $('sg-call').innerHTML = (f.call ? `<span class="${dir}">${f.call>0?'BUY':'SELL'} call</span>` : 'no call (interval too wide: abstaining)') + (st==='DISTRUST' ? ' · <span class="down">model distrusted</span>' : '');
+  if (p){ const pf=Math.min(100, 100*p[5]/fr.thr_f), pr=Math.min(100, 100*p[6]/fr.thr_r);
+    $('m-f').style.width=pf+'%'; $('m-r').style.width=pr+'%'; $('m-fv').textContent=Math.round(pf)+'%'; $('m-rv').textContent=Math.round(pr)+'%'; }
+  const a=T.acct;
+  $('t-caps').textContent = `max order ${fq(a.size_cap)} ${T.inst.unit} · max position ${fq(a.pos_cap)} ${T.inst.unit}` + (a.risk_on && a.size_cap < 10*a.lot ? ` (reduced: guard ${st})` : '');
+}
+
+// ---------------------------------------------------------------- ticket
+function setSide(s){ side=s; $('t-buy').classList.toggle('on',s>0); $('t-sell').classList.toggle('on',s<0); label(); }
+function setKind(k){ kind=k; $('t-mkt').classList.toggle('on',k==='market'); $('t-lmt').classList.toggle('on',k==='limit'); $('t-px').disabled = k==='market';
+  if (k==='limit' && !$('t-px').value && fr && fr.term.bid!=null) $('t-px').value = (side>0?fr.term.bid:fr.term.ask).toFixed(fr.term.inst.dec); label(); }
+function label(){ const b=$('submit'); b.className = side>0?'buy':'sell'; b.textContent = `${side>0?'BUY':'SELL'} ${kind==='market'?'MARKET':'LIMIT'}`; }
+function msg(r){ const m=$('t-msg'); m.textContent = r.msg||''; m.className = 'msg ' + (r.ok?'up':'down'); m.classList.add('flash'); setTimeout(()=>m.classList.remove('flash'),800); }
+function send(s, q, k, px){ return post({action:'order', side: s>0?'buy':'sell', qty:q, kind:k, price:px}).then(msg); }
+$('t-buy').onclick=()=>setSide(+1); $('t-sell').onclick=()=>setSide(-1); $('t-mkt').onclick=()=>setKind('market'); $('t-lmt').onclick=()=>setKind('limit');
+$('submit').onclick=()=>send(side, +$('t-qty').value, kind, kind==='limit'? +$('t-px').value : null);
+$('t-cancel').onclick=()=>post({action:'cancel'}).then(msg);
+$('t-flat').onclick=()=>post({action:'flatten'}).then(msg);
+$('t-risk').onchange=e=>post({action:'risk', on:e.target.checked}).then(msg);
+$('speed').oninput=e=>post({action:'speed', value:+e.target.value});
+let presetsFor = null;
+function presets(){ const T=fr.term; if (presetsFor===T.inst.name) return; presetsFor=T.inst.name; const l=T.inst.lot;
+  $('presets').innerHTML = [1,2,5,10].map(m=>`<button data-q="${+(l*m).toFixed(4)}">${+(l*m).toFixed(4)} ${T.inst.unit}</button>`).join(''); $('t-qty').value = l; $('t-px').value=''; userPx=false; }
+$('presets').addEventListener('click', e=>{ const b=e.target.closest('button'); if(b) $('t-qty').value=b.dataset.q; });
+document.addEventListener('keydown', e => {
+  if (e.target && /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
+  const k=e.key.toLowerCase(), lot = fr ? fr.term.inst.lot : 100;
+  if (k==='b') send(+1, lot, 'market'); else if (k==='s') send(-1, lot, 'market'); else if (k==='f') post({action:'flatten'}).then(msg);
+  else if (k==='c') post({action:'cancel'}).then(msg);
+  else if (k==='1') shock('concept'); else if (k==='2') shock('covariate'); else if (k==='3') shock('coupled'); else if (k==='0') shock('calm');
+  else if (k===' ') { e.preventDefault(); post({action:'pause'}); } else return;
+});
+
+// ---------------------------------------------------------------- sources + stream
+const srcName = s => ({synthetic:'SYN-A', BTC:'BTC-USDT'})[s] || s;
+function tabs(cur){ $('tabs').innerHTML = SOURCES.map(s=>`<button class="${s===cur?'on':''}" data-s="${s}">${srcName(s)}</button>`).join(''); }
+$('tabs').addEventListener('click', e=>{ const b=e.target.closest('button'); if(!b) return; post({action:'source', value:b.dataset.s}).then(r=>{ if(r.error) msg({ok:false,msg:r.error}); }); });
+fetch('/sources').then(r=>r.json()).then(js=>{ SOURCES = js.sources||SOURCES; tabs(js.current||'synthetic'); }).catch(()=>{});
+let curSrc=null, pending=false;
+function render(){ pending=false; if(!fr || !fr.term) return;
+  if (fr.source!==curSrc){ curSrc=fr.source; tabs(curSrc); presetsFor=null; }
+  presets(); drawHeader(); drawChart(); drawBook(); drawTape(); drawBlotter(); drawSignals();
+  $('speed').value = fr.speed; }
+function connect(){ const es=new EventSource('/stream');
+  es.onmessage = ev => { fr = JSON.parse(ev.data); if(!pending){ pending=true; requestAnimationFrame(render);} };
+  es.onerror = () => { $('hphase').textContent='engine offline'; }; }
+window.addEventListener('resize', ()=>fr&&render());
+connect();
+</script>
+</body>
+</html>
